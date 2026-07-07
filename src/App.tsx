@@ -8,6 +8,11 @@ const adminPin = import.meta.env.VITE_ADMIN_PIN ?? '2408'
 
 const uid = () => crypto.randomUUID()
 
+function getTimeTheme() {
+  const hour = new Date().getHours()
+  return hour >= 7 && hour < 19 ? 'day' : 'night'
+}
+
 function loadLocalTractors() {
   const stored = localStorage.getItem('fco-trattorini')
   if (!stored) return seedTractors
@@ -83,6 +88,29 @@ function RatingDots({ value, max = 5 }: { value: number; max?: number }) {
   )
 }
 
+function RockerRating({
+  value,
+  label,
+  tone = 'positive',
+  max = 5,
+}: {
+  value: number
+  label: string
+  tone?: 'positive' | 'negative'
+  max?: number
+}) {
+  return (
+    <span className={`rocker rocker-${tone}`} aria-label={`${label}: ${value} su ${max}`}>
+      {Array.from({ length: max }, (_, index) => (
+        <span
+          key={index}
+          className={`rocker-step rocker-step-${index + 1}${index < value ? ' rocker-step-on' : ''}`}
+        />
+      ))}
+    </span>
+  )
+}
+
 function App() {
   const [tractors, setTractors] = useState<Tractor[]>(loadLocalTractors)
   const [query, setQuery] = useState('AS05')
@@ -90,6 +118,20 @@ function App() {
   const [pin, setPin] = useState('')
   const [isAdmin, setIsAdmin] = useState(false)
   const [toast, setToast] = useState('')
+
+  useEffect(() => {
+    const applyTimeTheme = () => {
+      document.documentElement.dataset.theme = getTimeTheme()
+    }
+
+    applyTimeTheme()
+    const interval = window.setInterval(applyTimeTheme, 60 * 1000)
+
+    return () => {
+      window.clearInterval(interval)
+      delete document.documentElement.dataset.theme
+    }
+  }, [])
 
   useEffect(() => {
     let isActive = true
@@ -300,7 +342,7 @@ function App() {
                 </h2>
               </div>
               <span className={selected.flaws.length ? 'risk risk-high' : 'risk'}>
-                {selected.flaws.length ? 'critico' : 'ok'}
+                {selected.flaws.length ? 'ATTENZIONE' : 'ok'}
               </span>
             </div>
 
@@ -321,16 +363,17 @@ function App() {
 
             <div className="metrics">
               <div>
-                <span>Velocita</span>
-                <RatingDots value={selected.speed} />
+                <span className="metric-label">Velocita</span>
+                <RockerRating value={selected.speed} label="Velocita" />
               </div>
               <div>
-                <span>Batteria</span>
+                <span className="metric-label">Batteria</span>
+                <RockerRating value={{ corta: 1, media: 2, lunga: 3 }[selected.battery]} label="Batteria" max={3} />
                 <strong>{selected.battery}</strong>
               </div>
               <div>
-                <span>Rumore</span>
-                <RatingDots value={selected.loudness} />
+                <span className="metric-label">Rumore</span>
+                <RockerRating value={selected.loudness} label="Rumore" tone="negative" />
               </div>
             </div>
 
