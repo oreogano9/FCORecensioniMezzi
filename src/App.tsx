@@ -5,6 +5,7 @@ import type { MirrorState, ModerationStatus, SuggestionKind, Tractor } from './d
 import './App.css'
 
 type Filter = 'tutti' | 'attenzione' | 'silenziosi' | 'batteria-lunga'
+type TractorPatch = Partial<Pick<Tractor, 'speed' | 'battery' | 'loudness' | 'mirrors' | 'flaws'>>
 
 const uid = () => crypto.randomUUID()
 const LOCAL_STORAGE_KEY = 'fco-trattorini-v2'
@@ -79,7 +80,7 @@ function BackIcon() {
 
 function MirrorIcon({ state, label }: { state: MirrorState; label: string }) {
   const side = { sx: 'Sinistro', centro: 'Centrale', dx: 'Destro' }[label] ?? label
-  const condition = { ok: 'Funzionante', warning: 'Danneggiato', danger: 'Assente' }[state]
+  const condition = { ok: 'Funzionante', warning: 'Danneggiato', danger: 'Assente', unknown: '' }[state]
   const stem = label === 'sx' ? 'M37 31 14 36' : label === 'dx' ? 'M27 31 50 36' : 'M32 31V41'
   const glass = label === 'sx' ? 'M6 32c4-8 13-10 19-5l-2 11c-7 2-14 0-17-6Z' : label === 'dx' ? 'M58 32c-4-8-13-10-19-5l2 11c7 2 14 0 17-6Z' : 'M23 35c4-6 14-6 18 0v8H23v-8Z'
   const shine = label === 'sx' ? 'm11 32 8-2' : label === 'dx' ? 'm53 32-8-2' : 'M28 38h8'
@@ -90,15 +91,19 @@ function RatingDots({ value, max = 5 }: { value: number; max?: number }) {
   return <span className="dots" aria-label={`${value} su ${max}`}>{Array.from({ length: max }, (_, index) => <span key={index} className={index < value ? 'dot dot-on' : 'dot'} />)}</span>
 }
 
-function TriangleMeter({ value, label, tone = 'positive', max = 5, compact = false }: { value: number; label: string; tone?: 'positive' | 'negative'; max?: number; compact?: boolean }) {
-  const fill = Math.max(0, Math.min(1, value / max)) * 118
-  const ratio = value / max
+function TriangleMeter({ value, label, tone = 'positive', max = 5, compact = false }: { value: number | null; label: string; tone?: 'positive' | 'negative'; max?: number; compact?: boolean }) {
+  const fill = value === null ? 118 : Math.max(0, Math.min(1, value / max)) * 118
+  const ratio = value === null ? 0 : value / max
   const level = ratio <= 1 / 3 ? 0 : ratio <= 2 / 3 ? 1 : 2
-  const color = tone === 'positive'
+  const color = value === null ? 'var(--muted)' : tone === 'positive'
     ? ['var(--danger)', 'var(--warning)', 'var(--ok)'][level]
     : ['var(--ok)', 'var(--warning)', 'var(--danger)'][level]
   const id = `${label}-${tone}-${max}-${compact ? 'small' : 'full'}`
-  return <span className={`triangle-meter${compact ? ' triangle-meter-compact' : ''}`} aria-label={`${label}: ${value} su ${max}`}><svg viewBox="0 0 120 46" role="img"><defs><clipPath id={`${id}-clip`}><rect x="0" y="0" width={fill} height="46" /></clipPath></defs><path className="triangle-base" d="M2 43h116V3L2 43Z" /><path d="M2 43h116V3L2 43Z" fill={color} clipPath={`url(#${id}-clip)`} /><path className="triangle-outline" d="M2 43h116V3" /></svg></span>
+  return <span className={`triangle-meter${compact ? ' triangle-meter-compact' : ''}${value === null ? ' triangle-meter-unknown' : ''}`} aria-label={value === null ? `${label}: non indicato` : `${label}: ${value} su ${max}`}><svg viewBox="0 0 120 46" role="img"><defs><clipPath id={`${id}-clip`}><rect x="0" y="0" width={fill} height="46" /></clipPath></defs><path className="triangle-base" d="M2 43h116V3L2 43Z" /><path d="M2 43h116V3L2 43Z" fill={color} clipPath={`url(#${id}-clip)`} /><path className="triangle-outline" d="M2 43h116V3" /></svg></span>
+}
+
+function batteryMeterValue(battery: Tractor['battery']) {
+  return battery === null ? null : { corta: 1, media: 2, lunga: 3 }[battery]
 }
 
 function reportLabel(tractor: Tractor) {
@@ -110,10 +115,10 @@ function reportLabel(tractor: Tractor) {
   return `Segnalato ${days} giorni fa`
 }
 
-function describeTractorPatch(patch: Partial<Pick<Tractor, 'speed' | 'battery' | 'loudness' | 'mirrors' | 'flaws'>>) {
-  if ('speed' in patch) return `Velocita impostata a ${patch.speed}/5`
-  if ('battery' in patch) return `Batteria impostata su ${patch.battery}`
-  if ('loudness' in patch) return `Rumore impostato a ${patch.loudness}/5`
+function describeTractorPatch(patch: TractorPatch) {
+  if ('speed' in patch) return patch.speed === null ? 'Velocita non indicata' : `Velocita impostata a ${patch.speed}/5`
+  if ('battery' in patch) return patch.battery === null ? 'Batteria non indicata' : `Batteria impostata su ${patch.battery}`
+  if ('loudness' in patch) return patch.loudness === null ? 'Rumore non indicato' : `Rumore impostato a ${patch.loudness}/5`
   if ('mirrors' in patch) return 'Stato specchietti aggiornato'
   return 'Problemi segnalati aggiornati'
 }
@@ -129,6 +134,7 @@ function App() {
   const [adminOpen, setAdminOpen] = useState(false)
   const [mapOpen, setMapOpen] = useState(false)
   const [editMode, setEditMode] = useState(false)
+  const [editDraft, setEditDraft] = useState<TractorPatch | null>(null)
   const [editFlaws, setEditFlaws] = useState('')
   const [pin, setPin] = useState('')
   const [adminToken, setAdminToken] = useState(() => sessionStorage.getItem('fco-admin-token') ?? '')
@@ -152,11 +158,17 @@ function App() {
 
   const normalizedQuery = normalizeCode(query)
   const selected = selectedCode ? tractors.find((tractor) => tractor.code === selectedCode) : undefined
+  const editableValues = selected ? {
+    speed: editDraft?.speed === undefined ? selected.speed : editDraft.speed,
+    battery: editDraft?.battery === undefined ? selected.battery : editDraft.battery,
+    loudness: editDraft?.loudness === undefined ? selected.loudness : editDraft.loudness,
+    mirrors: editDraft?.mirrors ?? selected.mirrors,
+  } : undefined
   const visibleReviews = useMemo(() => selected?.reviews.filter((review) => review.status === 'approvata') ?? [], [selected])
   const pendingCount = tractors.reduce((total, tractor) => total + tractor.reviews.filter((review) => review.status === 'in_attesa').length + (tractor.suggestions ?? []).filter((suggestion) => suggestion.status === 'in_attesa').length, 0)
   const visibleTractors = useMemo(() => tractors.filter((tractor) => {
     const matchesQuery = !normalizedQuery || tractor.code.includes(normalizedQuery)
-    const matchesFilter = filter === 'tutti' || (filter === 'attenzione' && tractor.flaws.length > 0) || (filter === 'silenziosi' && tractor.loudness <= 2) || (filter === 'batteria-lunga' && tractor.battery === 'lunga')
+    const matchesFilter = filter === 'tutti' || (filter === 'attenzione' && tractor.flaws.length > 0) || (filter === 'silenziosi' && tractor.loudness !== null && tractor.loudness <= 2) || (filter === 'batteria-lunga' && tractor.battery === 'lunga')
     return matchesQuery && matchesFilter
   }).sort(compareTractorCodes), [tractors, normalizedQuery, filter])
   const exactMatch = tractors.some((tractor) => tractor.code === normalizedQuery)
@@ -178,7 +190,7 @@ function App() {
     sendAction(body).then((payload) => { if (payload.tractors) updateLocalTractors(mergeSeedTractors(payload.tractors)) }).catch(() => setToast(`${message} Salvato su questo dispositivo.`))
   }
   function openTractor(code: string) { setSelectedCode(code); setQuery(''); window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'smooth' })) }
-  function returnHome() { setSelectedCode(null); setReviewOpen(false); setSuggestionOpen(false); setEditMode(false); setQuery(''); window.scrollTo({ top: 0, behavior: 'smooth' }) }
+  function returnHome() { setSelectedCode(null); setReviewOpen(false); setSuggestionOpen(false); setEditMode(false); setEditDraft(null); setQuery(''); window.scrollTo({ top: 0, behavior: 'smooth' }) }
   function createTractor() {
     if (!normalizedQuery) return
     const nextTractor: Tractor = { code: normalizedQuery, speed: 3, battery: 'media', loudness: 2, mirrors: { sx: 'warning', centro: 'warning', dx: 'warning' }, flaws: [], images: [], reviews: [], suggestions: [], changes: [] }
@@ -202,6 +214,11 @@ function App() {
       syncAction({ action: 'addImages', code: selected.code, images }, next, 'Immagini aggiunte alla scheda.')
     })
   }
+  function removeImage(index: number) {
+    if (!selected || !adminToken) return
+    const next = tractors.map((tractor) => tractor.code === selected.code ? { ...tractor, images: tractor.images.filter((_, imageIndex) => imageIndex !== index) } : tractor)
+    syncAction({ action: 'deleteImage', code: selected.code, index, adminToken }, next, 'Foto eliminata.')
+  }
   function addSuggestion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!selected) return
     const form = new FormData(event.currentTarget)
@@ -220,7 +237,7 @@ function App() {
     const next = tractors.map((tractor) => ({ ...tractor, suggestions: (tractor.suggestions ?? []).map((suggestion) => suggestion.id === suggestionId && action === 'approve' ? { ...suggestion, status: 'approvata' as ModerationStatus } : suggestion).filter((suggestion) => suggestion.id !== suggestionId || action !== 'delete') }))
     syncAction({ action: 'moderateSuggestion', suggestionId, moderation: action, adminToken }, next, action === 'approve' ? 'Modifica segnata come esaminata.' : 'Suggerimento eliminato.')
   }
-  function updateTractor(patch: Partial<Pick<Tractor, 'speed' | 'battery' | 'loudness' | 'mirrors' | 'flaws'>>, message: string) {
+  function updateTractor(patch: TractorPatch, message: string) {
     if (!selected) return
     const change = { id: uid(), message: describeTractorPatch(patch), createdAt: new Date().toISOString() }
     const next = tractors.map((tractor) => tractor.code === selected.code ? { ...tractor, ...patch, changes: [change, ...(tractor.changes ?? [])].slice(0, 30) } : tractor)
@@ -233,28 +250,36 @@ function App() {
     returnHome()
   }
   function cycleMetric(metric: 'speed' | 'loudness') {
-    if (!selected) return
-    updateTractor({ [metric]: selected[metric] === 5 ? 1 : selected[metric] + 1 }, `${metric === 'speed' ? 'Velocita' : 'Rumore'} aggiornato.`)
+    if (!selected || !editDraft) return
+    const draftValue = editDraft[metric]
+    const value = draftValue === undefined ? selected[metric] : draftValue
+    setEditDraft({ ...editDraft, [metric]: value === null ? 1 : value === 5 ? null : value + 1 })
   }
   function cycleBattery() {
-    if (!selected) return
-    const next = { corta: 'media', media: 'lunga', lunga: 'corta' }[selected.battery] as Tractor['battery']
-    updateTractor({ battery: next }, 'Batteria aggiornata.')
+    if (!selected || !editDraft) return
+    const battery = editDraft.battery === undefined ? selected.battery : editDraft.battery
+    const next = battery === null ? 'corta' : { corta: 'media', media: 'lunga', lunga: null }[battery] as Tractor['battery']
+    setEditDraft({ ...editDraft, battery: next })
   }
   function cycleMirror(position: keyof Tractor['mirrors']) {
-    if (!selected) return
-    const nextState = { ok: 'warning', warning: 'danger', danger: 'ok' }[selected.mirrors[position]] as MirrorState
-    updateTractor({ mirrors: { ...selected.mirrors, [position]: nextState } }, 'Specchietto aggiornato.')
+    if (!selected || !editDraft) return
+    const mirrors = editDraft.mirrors ?? selected.mirrors
+    const nextState = { ok: 'warning', warning: 'danger', danger: 'unknown', unknown: 'ok' }[mirrors[position]] as MirrorState
+    setEditDraft({ ...editDraft, mirrors: { ...mirrors, [position]: nextState } })
   }
   function toggleEditMode() {
     if (!selected) return
     if (editMode) {
       const flaws = editFlaws.split('\n').map((flaw) => flaw.trim()).filter(Boolean)
-      if (flaws.join('\n') !== selected.flaws.join('\n')) updateTractor({ flaws }, 'Problemi aggiornati.')
+      const patch: TractorPatch = { ...editDraft, flaws }
+      const hasChanged = patch.speed !== selected.speed || patch.battery !== selected.battery || patch.loudness !== selected.loudness || patch.flaws?.join('\n') !== selected.flaws.join('\n') || JSON.stringify(patch.mirrors) !== JSON.stringify(selected.mirrors)
+      if (hasChanged) updateTractor(patch, 'Scheda aggiornata.')
       setEditMode(false)
+      setEditDraft(null)
       return
     }
     setEditFlaws(selected.flaws.join('\n'))
+    setEditDraft({ speed: selected.speed, battery: selected.battery, loudness: selected.loudness, mirrors: { ...selected.mirrors } })
     setEditMode(true)
   }
   async function unlockAdmin(event: FormEvent) {
@@ -271,14 +296,14 @@ function App() {
     <section className="tractor-card" aria-labelledby="tractor-title">
       <div className="card-head"><div><p className="label">Scheda mezzo</p><h2 id="tractor-title">{selected.code}{selected.flaws.length > 0 && <DangerIcon />}</h2></div><span className={selected.flaws.length ? 'risk risk-high' : 'risk risk-ok'}>{selected.flaws.length ? 'ATTENZIONE' : 'PRONTO'}</span></div>
       <p className="last-report">{reportLabel(selected)}</p>
-      {editMode ? <div className="flaws flaws-editor"><span>Problemi segnalati</span><textarea value={editFlaws} onChange={(event) => setEditFlaws(event.target.value)} placeholder="Un problema per riga" rows={4} /><button type="button" onClick={() => updateTractor({ flaws: editFlaws.split('\n').map((flaw) => flaw.trim()).filter(Boolean) }, 'Problemi aggiornati.')}>Salva problemi</button></div> : selected.flaws.length > 0 && <div className="flaws"><span>Problemi segnalati</span>{selected.flaws.map((flaw) => <p key={flaw}>{flaw}</p>)}</div>}
+      {editMode ? <div className="flaws flaws-editor"><span>Problemi segnalati</span><textarea value={editFlaws} onChange={(event) => setEditFlaws(event.target.value)} placeholder="Un problema per riga" rows={4} /></div> : selected.flaws.length > 0 && <div className="flaws"><span>Problemi segnalati</span>{selected.flaws.map((flaw) => <p key={flaw}>{flaw}</p>)}</div>}
       <div className="metrics">
-        {editMode ? <button className="metric-control" type="button" onClick={() => cycleMetric('speed')}><span className="metric-label">Velocita</span><TriangleMeter value={selected.speed} label="Velocita" /><small className="metric-scale"><span>Lenta</span><span>Veloce</span></small></button> : <div><span className="metric-label">Velocita</span><TriangleMeter value={selected.speed} label="Velocita" /><small className="metric-scale"><span>Lenta</span><span>Veloce</span></small></div>}
-        {editMode ? <button className="metric-control" type="button" onClick={cycleBattery}><span className="metric-label">Batteria</span><TriangleMeter value={{ corta: 1, media: 2, lunga: 3 }[selected.battery]} label="Batteria" max={3} /><small className="metric-scale"><span>Corta</span><span>Lunga</span></small></button> : <div><span className="metric-label">Batteria</span><TriangleMeter value={{ corta: 1, media: 2, lunga: 3 }[selected.battery]} label="Batteria" max={3} /><small className="metric-scale"><span>Corta</span><span>Lunga</span></small></div>}
-        {editMode ? <button className="metric-control" type="button" onClick={() => cycleMetric('loudness')}><span className="metric-label">Rumore</span><TriangleMeter value={selected.loudness} label="Rumore" tone="negative" /><small className="metric-scale"><span>Silenzioso</span><span>Rumoroso</span></small></button> : <div><span className="metric-label">Rumore</span><TriangleMeter value={selected.loudness} label="Rumore" tone="negative" /><small className="metric-scale"><span>Silenzioso</span><span>Rumoroso</span></small></div>}
+        {editMode ? <button className="metric-control" type="button" onClick={() => cycleMetric('speed')}><span className="metric-label">Velocita</span><TriangleMeter value={editableValues?.speed ?? null} label="Velocita" /><small className="metric-scale"><span>Lenta</span><span>Veloce</span></small></button> : <div><span className="metric-label">Velocita</span><TriangleMeter value={selected.speed} label="Velocita" /><small className="metric-scale"><span>Lenta</span><span>Veloce</span></small></div>}
+        {editMode ? <button className="metric-control" type="button" onClick={cycleBattery}><span className="metric-label">Batteria</span><TriangleMeter value={batteryMeterValue(editableValues?.battery ?? null)} label="Batteria" max={3} /><small className="metric-scale"><span>Corta</span><span>Lunga</span></small></button> : <div><span className="metric-label">Batteria</span><TriangleMeter value={batteryMeterValue(selected.battery)} label="Batteria" max={3} /><small className="metric-scale"><span>Corta</span><span>Lunga</span></small></div>}
+        {editMode ? <button className="metric-control" type="button" onClick={() => cycleMetric('loudness')}><span className="metric-label">Rumore</span><TriangleMeter value={editableValues?.loudness ?? null} label="Rumore" tone="negative" /><small className="metric-scale"><span>Silenzioso</span><span>Rumoroso</span></small></button> : <div><span className="metric-label">Rumore</span><TriangleMeter value={selected.loudness} label="Rumore" tone="negative" /><small className="metric-scale"><span>Silenzioso</span><span>Rumoroso</span></small></div>}
       </div>
-      <section className="mirrors" aria-label="Stato specchietti"><span className="mirrors-title">Specchietti</span><div className="mirrors-grid">{editMode ? <><button className="mirror-control" type="button" onClick={() => cycleMirror('sx')}><MirrorIcon label="sx" state={selected.mirrors.sx} /></button><button className="mirror-control" type="button" onClick={() => cycleMirror('centro')}><MirrorIcon label="centro" state={selected.mirrors.centro} /></button><button className="mirror-control" type="button" onClick={() => cycleMirror('dx')}><MirrorIcon label="dx" state={selected.mirrors.dx} /></button></> : <><MirrorIcon label="sx" state={selected.mirrors.sx} /><MirrorIcon label="centro" state={selected.mirrors.centro} /><MirrorIcon label="dx" state={selected.mirrors.dx} /></>}</div></section>
-      <div className="image-rail">{selected.images.length ? selected.images.map((image, index) => <img key={`${image}-${index}`} src={image} alt={`Trattorino ${selected.code}`} />) : <div className="empty-image">Nessuna foto</div>}</div>
+      <section className="mirrors" aria-label="Stato specchietti"><span className="mirrors-title">Specchietti</span><div className="mirrors-grid">{editMode ? <><button className="mirror-control" type="button" onClick={() => cycleMirror('sx')}><MirrorIcon label="sx" state={editableValues?.mirrors.sx ?? selected.mirrors.sx} /></button><button className="mirror-control" type="button" onClick={() => cycleMirror('centro')}><MirrorIcon label="centro" state={editableValues?.mirrors.centro ?? selected.mirrors.centro} /></button><button className="mirror-control" type="button" onClick={() => cycleMirror('dx')}><MirrorIcon label="dx" state={editableValues?.mirrors.dx ?? selected.mirrors.dx} /></button></> : <><MirrorIcon label="sx" state={selected.mirrors.sx} /><MirrorIcon label="centro" state={selected.mirrors.centro} /><MirrorIcon label="dx" state={selected.mirrors.dx} /></>}</div></section>
+      <div className="image-rail">{selected.images.length ? selected.images.map((image, index) => <div key={`${image}-${index}`} className="image-item"><img src={image} alt={`Trattorino ${selected.code}`} />{adminToken && <button className="image-delete" type="button" onClick={() => removeImage(index)} aria-label={`Elimina foto ${index + 1}`}>×</button>}</div>) : <div className="empty-image">Nessuna foto</div>}</div>
       <label className="upload"><input type="file" accept="image/*" multiple onChange={(event) => addImages(event.target.files)} />Aggiungi foto</label>
       <button className={editMode ? 'edit-tractor-button edit-tractor-active' : 'edit-tractor-button'} type="button" onClick={toggleEditMode}>{editMode ? 'Fine modifica' : 'Modifica scheda'}</button>{adminToken && <button className="delete-tractor-button" type="button" onClick={deleteTractor}>Elimina trattorino</button>}
     </section>
@@ -293,7 +318,7 @@ function App() {
   return <main className="app-shell">
     <header className="topbar"><div><p className="airport">FCO</p><h1>Recensioni Trattorini</h1></div><button className="map-button" type="button" onPointerDown={startAdminHold} onPointerUp={stopAdminHold} onPointerCancel={stopAdminHold} onPointerLeave={stopAdminHold} onClick={() => { if (adminHoldTriggered.current) { adminHoldTriggered.current = false; return }; setMapOpen(true) }} aria-label="Apri cartina piazzali"><img src="/fco-apron-map.png" alt="" /></button></header>
     <section className="search-block search-home" aria-label="Cerca trattorino"><label htmlFor="tractor-search">Cerca codice trattorino</label><div className="search-row"><input id="tractor-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="AS05" maxLength={6} autoCapitalize="characters" /><button className="search-create" type="button" onClick={() => { if (!normalizedQuery) { document.getElementById('tractor-search')?.focus(); setToast('Inserisci il codice del nuovo trattorino.') } else if (exactMatch) { openTractor(normalizedQuery) } else { createTractor() } }} aria-label="Crea trattorino"><span aria-hidden="true">+</span></button></div><div className="filter-row" aria-label="Filtri">{filters.map((option) => <button key={option.id} className={filter === option.id ? 'filter filter-active' : 'filter'} type="button" onClick={() => setFilter(option.id)}>{option.label}</button>)}</div></section>
-    <section className="tractor-index" aria-label="Trattorini inseriti"><div className="index-head"><span>{normalizedQuery ? 'Risultati' : 'Mezzi inseriti'}</span><small>{visibleTractors.length}</small></div><div className="signal-legend" aria-label="Legenda indicatori"><span><b>VEL</b> velocita</span><span><b>BAT</b> batteria</span><span><b>RUM</b> rumore: verde basso, rosso alto</span></div>{visibleTractors.map((tractor) => <button key={tractor.code} className="tractor-index-row" type="button" onClick={() => openTractor(tractor.code)}><div className="tractor-row-title"><span>{tractor.code}{tractor.flaws.length > 0 && <DangerIcon />}</span><small>{reportLabel(tractor)}</small></div><div className="row-signals"><span><b>VEL</b><TriangleMeter value={tractor.speed} label={`${tractor.code}-velocita`} compact /></span><span><b>BAT</b><TriangleMeter value={{ corta: 1, media: 2, lunga: 3 }[tractor.battery]} label={`${tractor.code}-batteria`} max={3} compact /></span><span><b>RUM</b><TriangleMeter value={tractor.loudness} label={`${tractor.code}-rumore`} tone="negative" compact /></span></div></button>)}{normalizedQuery && !exactMatch && <button className="create-row" type="button" onClick={createTractor}><span>Crea scheda {normalizedQuery}</span><small>Nuovo trattorino</small></button>}{!visibleTractors.length && !normalizedQuery && <p className="muted">Nessun mezzo in questo filtro.</p>}</section>
+    <section className="tractor-index" aria-label="Trattorini inseriti"><div className="index-head"><span>{normalizedQuery ? 'Risultati' : 'Mezzi inseriti'}</span><small>{visibleTractors.length}</small></div><div className="signal-legend" aria-label="Legenda indicatori"><span><b>VEL</b> velocita</span><span><b>BAT</b> batteria</span><span><b>RUM</b> rumore: verde basso, rosso alto</span></div>{visibleTractors.map((tractor) => <button key={tractor.code} className="tractor-index-row" type="button" onClick={() => openTractor(tractor.code)}><div className="tractor-row-title"><span>{tractor.code}{tractor.flaws.length > 0 && <DangerIcon />}</span><small>{reportLabel(tractor)}</small></div><div className="row-signals"><span><b>VEL</b><TriangleMeter value={tractor.speed} label={`${tractor.code}-velocita`} compact /></span><span><b>BAT</b><TriangleMeter value={batteryMeterValue(tractor.battery)} label={`${tractor.code}-batteria`} max={3} compact /></span><span><b>RUM</b><TriangleMeter value={tractor.loudness} label={`${tractor.code}-rumore`} tone="negative" compact /></span></div></button>)}{normalizedQuery && !exactMatch && <button className="create-row" type="button" onClick={createTractor}><span>Crea scheda {normalizedQuery}</span><small>Nuovo trattorino</small></button>}{!visibleTractors.length && !normalizedQuery && <p className="muted">Nessun mezzo in questo filtro.</p>}</section>
     {toast && <button className="toast" type="button" onClick={() => setToast('')}>{toast}</button>}
     <AdminSheet open={adminOpen} close={() => setAdminOpen(false)} adminToken={adminToken} pin={pin} setPin={setPin} unlock={unlockAdmin} tractors={tractors} pendingCount={pendingCount} moderate={moderate} moderateSuggestion={moderateSuggestion} />
     <MapSheet open={mapOpen} close={() => setMapOpen(false)} />

@@ -1,5 +1,5 @@
 export type BatteryLevel = 'corta' | 'media' | 'lunga'
-export type MirrorState = 'ok' | 'warning' | 'danger'
+export type MirrorState = 'ok' | 'warning' | 'danger' | 'unknown'
 export type ModerationStatus = 'approvata' | 'in_attesa'
 export type SuggestionKind = 'velocita' | 'batteria' | 'rumore' | 'specchi' | 'difetto' | 'altro'
 
@@ -29,9 +29,9 @@ export type TractorChange = {
 
 export type Tractor = {
   code: string
-  speed: number
-  battery: BatteryLevel
-  loudness: number
+  speed: number | null
+  battery: BatteryLevel | null
+  loudness: number | null
   mirrors: {
     sx: MirrorState
     centro: MirrorState

@@ -272,26 +272,29 @@ function addSuggestion(tractors, code, suggestion) {
 function updateTractor(tractors, code, patch) {
   const normalizedCode = String(code ?? '').trim().toUpperCase()
   const validBattery = new Set(['corta', 'media', 'lunga'])
-  const validMirror = new Set(['ok', 'warning', 'danger'])
+  const validMirror = new Set(['ok', 'warning', 'danger', 'unknown'])
   if (!normalizedCode || !patch || typeof patch !== 'object') return tractors
 
   return tractors.map((tractor) => {
     if (tractor.code !== normalizedCode) return tractor
 
     const next = { ...tractor }
-    if (Number.isInteger(patch.speed) && patch.speed >= 1 && patch.speed <= 5) next.speed = patch.speed
-    if (Number.isInteger(patch.loudness) && patch.loudness >= 1 && patch.loudness <= 5) next.loudness = patch.loudness
-    if (validBattery.has(patch.battery)) next.battery = patch.battery
+    if (patch.speed === null) next.speed = null
+    else if (Number.isInteger(patch.speed) && patch.speed >= 1 && patch.speed <= 5) next.speed = patch.speed
+    if (patch.loudness === null) next.loudness = null
+    else if (Number.isInteger(patch.loudness) && patch.loudness >= 1 && patch.loudness <= 5) next.loudness = patch.loudness
+    if (patch.battery === null) next.battery = null
+    else if (validBattery.has(patch.battery)) next.battery = patch.battery
     if (patch.mirrors && typeof patch.mirrors === 'object' && ['sx', 'centro', 'dx'].every((key) => validMirror.has(patch.mirrors[key]))) {
       next.mirrors = { sx: patch.mirrors.sx, centro: patch.mirrors.centro, dx: patch.mirrors.dx }
     }
     if (Array.isArray(patch.flaws)) next.flaws = patch.flaws.map((flaw) => String(flaw).trim()).filter(Boolean).slice(0, 12)
     const message = 'speed' in patch
-      ? `Velocita impostata a ${next.speed}/5`
+      ? next.speed === null ? 'Velocita non indicata' : `Velocita impostata a ${next.speed}/5`
       : 'battery' in patch
-        ? `Batteria impostata su ${next.battery}`
+        ? next.battery === null ? 'Batteria non indicata' : `Batteria impostata su ${next.battery}`
         : 'loudness' in patch
-          ? `Rumore impostato a ${next.loudness}/5`
+          ? next.loudness === null ? 'Rumore non indicato' : `Rumore impostato a ${next.loudness}/5`
           : 'mirrors' in patch
             ? 'Stato specchietti aggiornato'
             : 'Problemi segnalati aggiornati'
@@ -303,6 +306,13 @@ function updateTractor(tractors, code, patch) {
 function deleteTractor(tractors, code) {
   const normalizedCode = String(code ?? '').trim().toUpperCase()
   return tractors.filter((tractor) => tractor.code !== normalizedCode)
+}
+
+function deleteImage(tractors, code, index) {
+  const normalizedCode = String(code ?? '').trim().toUpperCase()
+  const imageIndex = Number(index)
+  if (!normalizedCode || !Number.isInteger(imageIndex) || imageIndex < 0) return tractors
+  return tractors.map((tractor) => tractor.code === normalizedCode ? { ...tractor, images: tractor.images.filter((_, currentIndex) => currentIndex !== imageIndex) } : tractor)
 }
 
 function moderate(tractors, reviewId, action) {
@@ -397,6 +407,9 @@ export default async function handler(request, response) {
     } else if (body.action === 'deleteTractor') {
       if (!hasValidAdminSession(body.adminToken)) return response.status(403).json({ error: 'Sessione admin scaduta. Inserisci di nuovo il codice.' })
       tractors = deleteTractor(tractors, body.code)
+    } else if (body.action === 'deleteImage') {
+      if (!hasValidAdminSession(body.adminToken)) return response.status(403).json({ error: 'Sessione admin scaduta. Inserisci di nuovo il codice.' })
+      tractors = deleteImage(tractors, body.code, body.index)
     } else {
       return response.status(400).json({ error: 'Azione non valida' })
     }
