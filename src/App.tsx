@@ -13,12 +13,32 @@ function getTimeTheme() {
   return hour >= 7 && hour < 19 ? 'day' : 'night'
 }
 
+function compareTractorCodes(first: Tractor, second: Tractor) {
+  const firstNumber = Number(first.code.match(/\d+/)?.[0] ?? Number.MAX_SAFE_INTEGER)
+  const secondNumber = Number(second.code.match(/\d+/)?.[0] ?? Number.MAX_SAFE_INTEGER)
+
+  if (firstNumber !== secondNumber) return firstNumber - secondNumber
+  return first.code.localeCompare(second.code)
+}
+
+function mergeSeedTractors(tractors: Tractor[]) {
+  const tractorsByCode = new Map(tractors.map((tractor) => [tractor.code, tractor]))
+
+  for (const seedTractor of seedTractors) {
+    if (!tractorsByCode.has(seedTractor.code)) {
+      tractorsByCode.set(seedTractor.code, seedTractor)
+    }
+  }
+
+  return Array.from(tractorsByCode.values()).sort(compareTractorCodes)
+}
+
 function loadLocalTractors() {
   const stored = localStorage.getItem('fco-trattorini')
   if (!stored) return seedTractors
 
   try {
-    return JSON.parse(stored) as Tractor[]
+    return mergeSeedTractors(JSON.parse(stored) as Tractor[])
   } catch {
     return seedTractors
   }
@@ -32,7 +52,7 @@ async function fetchTractors() {
   const response = await fetch('/api/tractors')
   if (!response.ok) throw new Error('Archivio remoto non disponibile')
   const payload = (await response.json()) as { tractors: Tractor[] }
-  return payload.tractors
+  return mergeSeedTractors(payload.tractors)
 }
 
 async function sendAction(body: unknown) {
@@ -113,7 +133,7 @@ function RockerRating({
 
 function App() {
   const [tractors, setTractors] = useState<Tractor[]>(loadLocalTractors)
-  const [query, setQuery] = useState('AS05')
+  const [query, setQuery] = useState('')
   const [adminOpen, setAdminOpen] = useState(false)
   const [pin, setPin] = useState('')
   const [isAdmin, setIsAdmin] = useState(false)
@@ -153,7 +173,9 @@ function App() {
   }, [])
 
   const normalizedQuery = query.trim().toUpperCase()
-  const selected = tractors.find((tractor) => tractor.code === normalizedQuery)
+  const sortedTractors = useMemo(() => [...tractors].sort(compareTractorCodes), [tractors])
+  const selected = normalizedQuery ? tractors.find((tractor) => tractor.code === normalizedQuery) : undefined
+  const isSearchHome = !normalizedQuery
   const pendingCount = tractors.reduce(
     (total, tractor) =>
       total + tractor.reviews.filter((review) => review.status === 'in_attesa').length,
@@ -181,6 +203,13 @@ function App() {
       .catch(() => {
         setToast(`${message} Salvato su questo dispositivo.`)
       })
+  }
+
+  function openTractor(code: string) {
+    setQuery(code)
+    window.requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    })
   }
 
   function createTractor() {
@@ -314,7 +343,7 @@ function App() {
         </button>
       </header>
 
-      <section className="search-block" aria-label="Cerca trattorino">
+      <section className={isSearchHome ? 'search-block search-home' : 'search-block'} aria-label="Cerca trattorino">
         <label htmlFor="tractor-search">Codice trattorino</label>
         <div className="search-row">
           <input
@@ -330,7 +359,26 @@ function App() {
         </div>
       </section>
 
-      {selected ? (
+      {isSearchHome ? (
+        <section className="tractor-index" aria-label="Trattorini inseriti">
+          {sortedTractors.map((tractor) => (
+            <button
+              key={tractor.code}
+              className="tractor-index-row"
+              type="button"
+              onClick={() => openTractor(tractor.code)}
+            >
+              <span>
+                {tractor.code}
+                {tractor.flaws.length > 0 && <DangerIcon />}
+              </span>
+              <small>
+                batteria {tractor.battery} / rumore {tractor.loudness}
+              </small>
+            </button>
+          ))}
+        </section>
+      ) : selected ? (
         <>
           <section className="tractor-card" aria-labelledby="tractor-title">
             <div className="card-head">

@@ -128,6 +128,15 @@ select:focus-visible,
   padding: 18px 0;
 }
 
+.search-home {
+  display: flex;
+  min-height: 64svh;
+  flex-direction: column;
+  justify-content: flex-end;
+  border-top: 0;
+  padding-bottom: 30px;
+}
+
 .search-block label,
 .pin-form label {
   display: block;
@@ -150,6 +159,44 @@ select:focus-visible,
   letter-spacing: 0.04em;
   padding: 0 12px;
   text-transform: uppercase;
+}
+
+.tractor-index {
+  display: grid;
+  gap: 8px;
+  padding: 26px 0 32px;
+}
+
+.tractor-index-row {
+  display: flex;
+  min-height: 58px;
+  align-items: center;
+  justify-content: space-between;
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+  padding: 0 12px;
+  text-align: left;
+}
+
+.tractor-index-row span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 20px;
+  font-weight: 850;
+  letter-spacing: 0.03em;
+}
+
+.tractor-index-row .danger-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.tractor-index-row small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 750;
 }
 
 .tractor-card {
