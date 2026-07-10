@@ -7,6 +7,8 @@ import './App.css'
 type Filter = 'tutti' | 'attenzione' | 'silenziosi' | 'batteria-lunga'
 
 const uid = () => crypto.randomUUID()
+const LOCAL_STORAGE_KEY = 'fco-trattorini-v2'
+const LEGACY_LOCAL_STORAGE_KEY = 'fco-trattorini'
 const filters: { id: Filter; label: string }[] = [
   { id: 'tutti', label: 'Tutti' },
   { id: 'attenzione', label: 'Attenzione' },
@@ -36,7 +38,7 @@ function mergeSeedTractors(tractors: Tractor[]) {
 }
 
 function loadLocalTractors() {
-  const stored = localStorage.getItem('fco-trattorini')
+  const stored = localStorage.getItem(LOCAL_STORAGE_KEY)
   if (!stored) return seedTractors
   try {
     return mergeSeedTractors(JSON.parse(stored) as Tractor[])
@@ -46,7 +48,7 @@ function loadLocalTractors() {
 }
 
 function saveLocalTractors(tractors: Tractor[]) {
-  localStorage.setItem('fco-trattorini', JSON.stringify(tractors))
+  localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(tractors))
 }
 
 async function fetchTractors() {
@@ -143,6 +145,7 @@ function App() {
 
   useEffect(() => {
     let active = true
+    localStorage.removeItem(LEGACY_LOCAL_STORAGE_KEY)
     fetchTractors().then((remote) => { if (active) { setTractors(remote); saveLocalTractors(remote) } }).catch(() => { if (active) setTractors(loadLocalTractors()) })
     return () => { active = false }
   }, [])
