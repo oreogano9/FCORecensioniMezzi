@@ -12,7 +12,8 @@ App mobile-first in italiano per recensire i trattorini aeroportuali FCO.
 - Difetti fatali in rosso e simbolo di pericolo accanto al codice
 - Recensioni sotto la scheda principale
 - Area admin protetta da codice a 4 cifre per approvare o eliminare recensioni
-- Tema automatico giorno/notte tramite preferenza di sistema
+- Tema automatico giorno/notte in base all'ora locale
+- Ricerca istantanea, filtri rapidi e segnali visivi per confrontare i mezzi
 
 ## Sviluppo locale
 
@@ -35,10 +36,10 @@ Senza Vercel Blob configurato, l'app usa `localStorage` come fallback locale. Qu
 ```bash
 BLOB_READ_WRITE_TOKEN=...
 ADMIN_PIN=2408
-VITE_ADMIN_PIN=2408
+ADMIN_SESSION_SECRET=una-stringa-lunga-casuale
 ```
 
-`BLOB_READ_WRITE_TOKEN` abilita l'archivio condiviso per schede, immagini e recensioni. `ADMIN_PIN` protegge le azioni di moderazione sul server. `VITE_ADMIN_PIN` abilita lo sblocco dell'interfaccia admin nel client e deve avere lo stesso valore di `ADMIN_PIN`. Se mancano, entrambi usano `2408`.
+`BLOB_READ_WRITE_TOKEN` abilita l'archivio condiviso per schede, immagini e recensioni. `ADMIN_PIN` viene verificato solo dal server quando si apre l'area admin. `ADMIN_SESSION_SECRET` firma le sessioni admin temporanee; impostalo con un valore lungo e casuale. Nessun PIN viene incluso nel bundle del browser.
 
 ## Comandi
 

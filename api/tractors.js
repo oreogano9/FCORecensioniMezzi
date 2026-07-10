@@ -1,7 +1,9 @@
 import { get, put } from '@vercel/blob'
+import { createHmac, timingSafeEqual } from 'node:crypto'
 
 const DATA_PATH = 'fco-recensioni-trattorini/tractors.json'
 const ADMIN_PIN = process.env.ADMIN_PIN ?? '2408'
+const ADMIN_SESSION_SECRET = process.env.ADMIN_SESSION_SECRET ?? ADMIN_PIN
 
 const seedTractors = [
   {
@@ -11,7 +13,7 @@ const seedTractors = [
     loudness: 2,
     mirrors: { sx: 'ok', centro: 'ok', dx: 'warning' },
     flaws: [],
-    images: [],
+    images: ['/tractors/as01-01.jpg', '/tractors/as01-02.jpg', '/tractors/as01-03.jpg'],
     reviews: [
       {
         id: 'r-as01-1',
@@ -19,8 +21,10 @@ const seedTractors = [
         text: 'Fluido e stabile, buono per tratte lunghe sul piazzale.',
         rating: 4,
         status: 'approvata',
+        createdAt: '2026-07-09T08:15:00.000Z',
       },
     ],
+    suggestions: [],
   },
   {
     code: 'AS03',
@@ -29,7 +33,7 @@ const seedTractors = [
     loudness: 3,
     mirrors: { sx: 'warning', centro: 'ok', dx: 'ok' },
     flaws: ['Accelerazione irregolare'],
-    images: [],
+    images: ['/tractors/as03-01.jpg', '/tractors/as03-02.jpg', '/tractors/as03-03.jpg'],
     reviews: [
       {
         id: 'r-as03-1',
@@ -37,8 +41,10 @@ const seedTractors = [
         text: 'Va bene solo per giri brevi, perde spinta quando e carico.',
         rating: 2,
         status: 'approvata',
+        createdAt: '2026-07-08T14:30:00.000Z',
       },
     ],
+    suggestions: [],
   },
   {
     code: 'AS05',
@@ -47,7 +53,7 @@ const seedTractors = [
     loudness: 4,
     mirrors: { sx: 'ok', centro: 'warning', dx: 'danger' },
     flaws: ['Freno a mano debole', 'Specchio destro instabile'],
-    images: ['/trattorino-as05.png'],
+    images: ['/trattorino-as05.png', '/tractors/as05-01.jpg', '/tractors/as05-02.jpg', '/tractors/as05-03.jpg'],
     reviews: [
       {
         id: 'r-1',
@@ -55,6 +61,7 @@ const seedTractors = [
         text: 'Parte sempre, ma dopo il secondo giro la batteria cala in fretta.',
         rating: 3,
         status: 'approvata',
+        createdAt: '2026-07-09T11:20:00.000Z',
       },
       {
         id: 'r-2',
@@ -62,8 +69,10 @@ const seedTractors = [
         text: 'Molto rumoroso sul piazzale, evitare nei turni lunghi.',
         rating: 2,
         status: 'in_attesa',
+        createdAt: '2026-07-10T06:40:00.000Z',
       },
     ],
+    suggestions: [],
   },
   {
     code: 'AS07',
@@ -72,7 +81,7 @@ const seedTractors = [
     loudness: 1,
     mirrors: { sx: 'ok', centro: 'ok', dx: 'ok' },
     flaws: [],
-    images: [],
+    images: ['/tractors/as07-01.jpg', '/tractors/as01-03.jpg', '/tractors/as03-03.jpg'],
     reviews: [
       {
         id: 'r-as07-1',
@@ -80,8 +89,10 @@ const seedTractors = [
         text: 'Il migliore del gruppo, silenzioso e pronto subito.',
         rating: 5,
         status: 'approvata',
+        createdAt: '2026-07-10T04:20:00.000Z',
       },
     ],
+    suggestions: [],
   },
   {
     code: 'AS12',
@@ -90,7 +101,7 @@ const seedTractors = [
     loudness: 5,
     mirrors: { sx: 'danger', centro: 'warning', dx: 'warning' },
     flaws: ['Specchio sinistro mancante', 'Rumore anomalo in sterzata'],
-    images: [],
+    images: ['/tractors/as05-01.jpg', '/tractors/as03-02.jpg', '/tractors/as01-01.jpg'],
     reviews: [
       {
         id: 'r-as12-1',
@@ -98,8 +109,10 @@ const seedTractors = [
         text: 'Da usare con attenzione: vibra molto ed e troppo rumoroso.',
         rating: 2,
         status: 'approvata',
+        createdAt: '2026-07-07T18:05:00.000Z',
       },
     ],
+    suggestions: [],
   },
 ]
 
@@ -119,8 +132,14 @@ function mergeSeedTractors(tractors) {
   const tractorsByCode = new Map(tractors.map((tractor) => [tractor.code, tractor]))
 
   for (const seedTractor of seedTractors) {
-    if (!tractorsByCode.has(seedTractor.code)) {
+    const existing = tractorsByCode.get(seedTractor.code)
+    if (!existing) {
       tractorsByCode.set(seedTractor.code, seedTractor)
+    } else {
+      tractorsByCode.set(seedTractor.code, {
+        ...existing,
+        images: Array.from(new Set([...seedTractor.images, ...(existing.images ?? [])])),
+      })
     }
   }
 
@@ -185,6 +204,7 @@ function createTractor(tractors, code) {
       flaws: [],
       images: [],
       reviews: [],
+      suggestions: [],
     },
     ...tractors,
   ]
@@ -209,6 +229,7 @@ function addReview(tractors, code, review) {
               text,
               rating,
               status: 'in_attesa',
+              createdAt: new Date().toISOString(),
             },
             ...tractor.reviews,
           ],
@@ -229,6 +250,54 @@ function addImages(tractors, code, images) {
   )
 }
 
+function addSuggestion(tractors, code, suggestion) {
+  const normalizedCode = String(code ?? '').trim().toUpperCase()
+  const text = String(suggestion?.text ?? '').trim()
+  const kinds = new Set(['velocita', 'batteria', 'rumore', 'specchi', 'difetto', 'altro'])
+  const kind = kinds.has(suggestion?.kind) ? suggestion.kind : 'altro'
+  if (!normalizedCode || !text) return tractors
+
+  return tractors.map((tractor) =>
+    tractor.code === normalizedCode
+      ? {
+          ...tractor,
+          suggestions: [
+            {
+              id: crypto.randomUUID(),
+              author: String(suggestion?.author ?? '').trim() || 'Anonimo',
+              kind,
+              text,
+              status: 'in_attesa',
+              createdAt: new Date().toISOString(),
+            },
+            ...(tractor.suggestions ?? []),
+          ],
+        }
+      : tractor,
+  )
+}
+
+function updateTractor(tractors, code, patch) {
+  const normalizedCode = String(code ?? '').trim().toUpperCase()
+  const validBattery = new Set(['corta', 'media', 'lunga'])
+  const validMirror = new Set(['ok', 'warning', 'danger'])
+  if (!normalizedCode || !patch || typeof patch !== 'object') return tractors
+
+  return tractors.map((tractor) => {
+    if (tractor.code !== normalizedCode) return tractor
+
+    const next = { ...tractor }
+    if (Number.isInteger(patch.speed) && patch.speed >= 1 && patch.speed <= 5) next.speed = patch.speed
+    if (Number.isInteger(patch.loudness) && patch.loudness >= 1 && patch.loudness <= 5) next.loudness = patch.loudness
+    if (validBattery.has(patch.battery)) next.battery = patch.battery
+    if (patch.mirrors && typeof patch.mirrors === 'object' && ['sx', 'centro', 'dx'].every((key) => validMirror.has(patch.mirrors[key]))) {
+      next.mirrors = { sx: patch.mirrors.sx, centro: patch.mirrors.centro, dx: patch.mirrors.dx }
+    }
+    if (Array.isArray(patch.flaws)) next.flaws = patch.flaws.map((flaw) => String(flaw).trim()).filter(Boolean).slice(0, 12)
+    return next
+  })
+}
+
 function moderate(tractors, reviewId, action) {
   return tractors.map((tractor) => ({
     ...tractor,
@@ -238,6 +307,42 @@ function moderate(tractors, reviewId, action) {
       )
       .filter((review) => review.id !== reviewId || action !== 'delete'),
   }))
+}
+
+function moderateSuggestion(tractors, suggestionId, action) {
+  return tractors.map((tractor) => ({
+    ...tractor,
+    suggestions: (tractor.suggestions ?? [])
+      .map((suggestion) =>
+        suggestion.id === suggestionId && action === 'approve' ? { ...suggestion, status: 'approvata' } : suggestion,
+      )
+      .filter((suggestion) => suggestion.id !== suggestionId || action !== 'delete'),
+  }))
+}
+
+function signAdminSession(payload) {
+  return createHmac('sha256', ADMIN_SESSION_SECRET).update(payload).digest('base64url')
+}
+
+function createAdminSession() {
+  const payload = Buffer.from(JSON.stringify({ exp: Date.now() + 8 * 60 * 60 * 1000 })).toString('base64url')
+  return `${payload}.${signAdminSession(payload)}`
+}
+
+function hasValidAdminSession(token) {
+  if (typeof token !== 'string') return false
+  const [payload, signature] = token.split('.')
+  if (!payload || !signature) return false
+  const expected = signAdminSession(payload)
+  const signatureBuffer = Buffer.from(signature)
+  const expectedBuffer = Buffer.from(expected)
+  if (signatureBuffer.length !== expectedBuffer.length || !timingSafeEqual(signatureBuffer, expectedBuffer)) return false
+
+  try {
+    return Number(JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')).exp) > Date.now()
+  } catch {
+    return false
+  }
 }
 
 export default async function handler(request, response) {
@@ -258,6 +363,12 @@ export default async function handler(request, response) {
     }
 
     const body = await readRequestBody(request)
+
+    if (body.action === 'adminLogin') {
+      if (String(body.pin ?? '') !== ADMIN_PIN) return response.status(403).json({ error: 'Codice admin errato' })
+      return response.status(200).json({ adminToken: createAdminSession() })
+    }
+
     let tractors = await loadTractors()
 
     if (body.action === 'createTractor') {
@@ -266,9 +377,16 @@ export default async function handler(request, response) {
       tractors = addReview(tractors, body.code, body.review)
     } else if (body.action === 'addImages') {
       tractors = addImages(tractors, body.code, body.images)
+    } else if (body.action === 'addSuggestion') {
+      tractors = addSuggestion(tractors, body.code, body.suggestion)
     } else if (body.action === 'moderate') {
-      if (body.pin !== ADMIN_PIN) return response.status(403).json({ error: 'Codice admin errato' })
+      if (!hasValidAdminSession(body.adminToken)) return response.status(403).json({ error: 'Sessione admin scaduta. Inserisci di nuovo il codice.' })
       tractors = moderate(tractors, body.reviewId, body.moderation)
+    } else if (body.action === 'moderateSuggestion') {
+      if (!hasValidAdminSession(body.adminToken)) return response.status(403).json({ error: 'Sessione admin scaduta. Inserisci di nuovo il codice.' })
+      tractors = moderateSuggestion(tractors, body.suggestionId, body.moderation)
+    } else if (body.action === 'updateTractor') {
+      tractors = updateTractor(tractors, body.code, body.patch)
     } else {
       return response.status(400).json({ error: 'Azione non valida' })
     }
