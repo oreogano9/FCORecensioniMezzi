@@ -248,8 +248,14 @@ function App() {
   }
   function toggleEditMode() {
     if (!selected) return
+    if (editMode) {
+      const flaws = editFlaws.split('\n').map((flaw) => flaw.trim()).filter(Boolean)
+      if (flaws.join('\n') !== selected.flaws.join('\n')) updateTractor({ flaws }, 'Problemi aggiornati.')
+      setEditMode(false)
+      return
+    }
     setEditFlaws(selected.flaws.join('\n'))
-    setEditMode((current) => !current)
+    setEditMode(true)
   }
   async function unlockAdmin(event: FormEvent) {
     event.preventDefault()
