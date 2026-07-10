@@ -117,6 +117,14 @@ function reportLabel(tractor: Tractor) {
   return `Segnalato ${days} giorni fa`
 }
 
+function describeTractorPatch(patch: Partial<Pick<Tractor, 'speed' | 'battery' | 'loudness' | 'mirrors' | 'flaws'>>) {
+  if ('speed' in patch) return `Velocita impostata a ${patch.speed}/5`
+  if ('battery' in patch) return `Batteria impostata su ${patch.battery}`
+  if ('loudness' in patch) return `Rumore impostato a ${patch.loudness}/5`
+  if ('mirrors' in patch) return 'Stato specchietti aggiornato'
+  return 'Problemi segnalati aggiornati'
+}
+
 function App() {
   const [tractors, setTractors] = useState<Tractor[]>(loadLocalTractors)
   const [query, setQuery] = useState('')
@@ -179,7 +187,7 @@ function App() {
   function returnHome() { setSelectedCode(null); setReviewOpen(false); setSuggestionOpen(false); setEditMode(false); setQuery(''); window.scrollTo({ top: 0, behavior: 'smooth' }) }
   function createTractor() {
     if (!normalizedQuery) return
-    const nextTractor: Tractor = { code: normalizedQuery, speed: 3, battery: 'media', loudness: 2, mirrors: { sx: 'warning', centro: 'warning', dx: 'warning' }, flaws: [], images: [], reviews: [], suggestions: [] }
+    const nextTractor: Tractor = { code: normalizedQuery, speed: 3, battery: 'media', loudness: 2, mirrors: { sx: 'warning', centro: 'warning', dx: 'warning' }, flaws: [], images: [], reviews: [], suggestions: [], changes: [] }
     syncAction({ action: 'createTractor', code: normalizedQuery }, [nextTractor, ...tractors], `Scheda ${normalizedQuery} creata.`)
     openTractor(normalizedQuery)
   }
@@ -220,8 +228,15 @@ function App() {
   }
   function updateTractor(patch: Partial<Pick<Tractor, 'speed' | 'battery' | 'loudness' | 'mirrors' | 'flaws'>>, message: string) {
     if (!selected) return
-    const next = tractors.map((tractor) => tractor.code === selected.code ? { ...tractor, ...patch } : tractor)
+    const change = { id: uid(), message: describeTractorPatch(patch), createdAt: new Date().toISOString() }
+    const next = tractors.map((tractor) => tractor.code === selected.code ? { ...tractor, ...patch, changes: [change, ...(tractor.changes ?? [])].slice(0, 30) } : tractor)
     syncAction({ action: 'updateTractor', code: selected.code, patch }, next, message)
+  }
+  function deleteTractor() {
+    if (!selected || !window.confirm(`Eliminare definitivamente la scheda ${selected.code}?`)) return
+    const code = selected.code
+    syncAction({ action: 'deleteTractor', code, adminToken }, tractors.filter((tractor) => tractor.code !== code), `Scheda ${code} eliminata.`)
+    returnHome()
   }
   function cycleMetric(metric: 'speed' | 'loudness') {
     if (!selected) return
@@ -265,7 +280,7 @@ function App() {
       <section className="mirrors" aria-label="Stato specchietti"><span className="mirrors-title">Specchietti</span><div className="mirrors-grid">{editMode ? <><button className="mirror-control" type="button" onClick={() => cycleMirror('sx')}><MirrorIcon label="sx" state={selected.mirrors.sx} /></button><button className="mirror-control" type="button" onClick={() => cycleMirror('centro')}><MirrorIcon label="centro" state={selected.mirrors.centro} /></button><button className="mirror-control" type="button" onClick={() => cycleMirror('dx')}><MirrorIcon label="dx" state={selected.mirrors.dx} /></button></> : <><MirrorIcon label="sx" state={selected.mirrors.sx} /><MirrorIcon label="centro" state={selected.mirrors.centro} /><MirrorIcon label="dx" state={selected.mirrors.dx} /></>}</div></section>
       <div className="image-rail">{selected.images.length ? selected.images.map((image, index) => <img key={`${image}-${index}`} src={image} alt={`Trattorino ${selected.code}`} />) : <div className="empty-image">Nessuna foto</div>}</div>
       <label className="upload"><input type="file" accept="image/*" multiple onChange={(event) => addImages(event.target.files)} />Aggiungi foto</label>
-      <button className={editMode ? 'edit-tractor-button edit-tractor-active' : 'edit-tractor-button'} type="button" onClick={toggleEditMode}>{editMode ? 'Fine modifica' : 'Modifica scheda'}</button>
+      <button className={editMode ? 'edit-tractor-button edit-tractor-active' : 'edit-tractor-button'} type="button" onClick={toggleEditMode}>{editMode ? 'Fine modifica' : 'Modifica scheda'}</button>{adminToken && <button className="delete-tractor-button" type="button" onClick={deleteTractor}>Elimina trattorino</button>}
     </section>
     {!editMode && <section className="reviews" aria-label="Recensioni"><div className="section-head"><div><h3>Recensioni</h3><p className="muted">{visibleReviews.length} approvate</p></div><button type="button" onClick={() => setReviewOpen(true)}>Scrivi</button></div>{visibleReviews.length ? visibleReviews.map((review) => <article key={review.id} className="review"><div><strong>{review.author}</strong><RatingDots value={review.rating} /></div><p>{review.text}</p></article>) : <p className="muted">Nessuna recensione approvata.</p>}</section>}
     {reviewOpen && <div className="admin-backdrop" role="presentation" onClick={() => setReviewOpen(false)}><aside className="admin-sheet review-sheet" aria-label="Scrivi recensione" onClick={(event) => event.stopPropagation()}><div className="sheet-head"><h2>Recensione</h2><button className="icon-button icon-button-plain" type="button" onClick={() => setReviewOpen(false)} aria-label="Chiudi">×</button></div><form className="review-form" onSubmit={addReview}><div className="rating-picker" aria-label="Valutazione">{[1, 2, 3, 4, 5].map((rating) => <button key={rating} className={rating <= reviewRating ? 'rating-choice rating-choice-on' : 'rating-choice'} type="button" onClick={() => setReviewRating(rating)} aria-label={`${rating} su 5`}>{rating}</button>)}</div><input name="author" placeholder="Nome (facoltativo)" /><textarea name="text" placeholder="Com'e andato il turno con questo mezzo?" rows={4} required /><button type="submit">Invia in moderazione</button></form></aside></div>}
@@ -309,7 +324,8 @@ function ZoomableMap() {
 
 function AdminSheet({ open, close, adminToken, pin, setPin, unlock, tractors, pendingCount, moderate, moderateSuggestion }: { open: boolean; close: () => void; adminToken: string; pin: string; setPin: (value: string) => void; unlock: (event: FormEvent) => void; tractors: Tractor[]; pendingCount: number; moderate: (reviewId: string, action: 'approve' | 'delete') => void; moderateSuggestion: (suggestionId: string, action: 'approve' | 'delete') => void }) {
   if (!open) return null
-  return <div className="admin-backdrop" role="presentation" onClick={close}><aside className="admin-sheet" aria-label="Admin" onClick={(event) => event.stopPropagation()}><div className="sheet-head"><h2>Admin</h2><button className="icon-button icon-button-plain" type="button" onClick={close} aria-label="Chiudi">×</button></div>{!adminToken ? <form className="pin-form" onSubmit={unlock}><label htmlFor="pin">Codice a 4 cifre</label><input id="pin" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" autoComplete="one-time-code" placeholder="0000" required /><button type="submit">Entra</button></form> : <div className="moderation-list">{pendingCount === 0 && <p className="muted">Niente da moderare.</p>}{tractors.flatMap((tractor) => tractor.reviews.filter((review) => review.status === 'in_attesa').map((review) => <article key={review.id} className="moderation-item"><span>{tractor.code} · recensione</span><strong>{review.author}</strong><p>{review.text}</p><div><button type="button" onClick={() => moderate(review.id, 'approve')}>Approva</button><button type="button" className="delete" onClick={() => moderate(review.id, 'delete')}>Elimina</button></div></article>))}{tractors.flatMap((tractor) => (tractor.suggestions ?? []).filter((suggestion) => suggestion.status === 'in_attesa').map((suggestion) => <article key={suggestion.id} className="moderation-item suggestion-item"><span>{tractor.code} · modifica {suggestion.kind}</span><strong>{suggestion.author}</strong><p>{suggestion.text}</p><div><button type="button" onClick={() => moderateSuggestion(suggestion.id, 'approve')}>Esaminata</button><button type="button" className="delete" onClick={() => moderateSuggestion(suggestion.id, 'delete')}>Elimina</button></div></article>))}</div>}</aside></div>
+  const recentChanges = tractors.flatMap((tractor) => (tractor.changes ?? []).map((change) => ({ ...change, code: tractor.code }))).sort((first, second) => second.createdAt.localeCompare(first.createdAt)).slice(0, 12)
+  return <div className="admin-backdrop" role="presentation" onClick={close}><aside className="admin-sheet" aria-label="Admin" onClick={(event) => event.stopPropagation()}><div className="sheet-head"><h2>Admin</h2><button className="icon-button icon-button-plain" type="button" onClick={close} aria-label="Chiudi">×</button></div>{!adminToken ? <form className="pin-form" onSubmit={unlock}><label htmlFor="pin">Codice a 4 cifre</label><input id="pin" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" autoComplete="one-time-code" placeholder="0000" required /><button type="submit">Entra</button></form> : <div className="moderation-list"><section className="activity-list" aria-label="Ultime modifiche"><div className="admin-section-head"><h3>Ultime modifiche</h3><span>{recentChanges.length}</span></div>{recentChanges.length ? recentChanges.map((change) => <article key={change.id} className="activity-item"><strong>{change.code}</strong><p>{change.message}</p><small>{new Date(change.createdAt).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}</small></article>) : <p className="muted">Nessuna modifica recente.</p>}</section><section className="admin-moderation"><div className="admin-section-head"><h3>Moderazione</h3><span>{pendingCount}</span></div>{pendingCount === 0 && <p className="muted">Niente da moderare.</p>}{tractors.flatMap((tractor) => tractor.reviews.filter((review) => review.status === 'in_attesa').map((review) => <article key={review.id} className="moderation-item"><span>{tractor.code} · recensione</span><strong>{review.author}</strong><p>{review.text}</p><div><button type="button" onClick={() => moderate(review.id, 'approve')}>Approva</button><button type="button" className="delete" onClick={() => moderate(review.id, 'delete')}>Elimina</button></div></article>))}{tractors.flatMap((tractor) => (tractor.suggestions ?? []).filter((suggestion) => suggestion.status === 'in_attesa').map((suggestion) => <article key={suggestion.id} className="moderation-item suggestion-item"><span>{tractor.code} · modifica {suggestion.kind}</span><strong>{suggestion.author}</strong><p>{suggestion.text}</p><div><button type="button" onClick={() => moderateSuggestion(suggestion.id, 'approve')}>Esaminata</button><button type="button" className="delete" onClick={() => moderateSuggestion(suggestion.id, 'delete')}>Elimina</button></div></article>))}</section></div>}</aside></div>
 }
 
 export default App

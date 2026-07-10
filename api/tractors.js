@@ -25,6 +25,7 @@ const seedTractors = [
       },
     ],
     suggestions: [],
+    changes: [],
   },
   {
     code: 'AS03',
@@ -45,6 +46,7 @@ const seedTractors = [
       },
     ],
     suggestions: [],
+    changes: [],
   },
   {
     code: 'AS05',
@@ -73,6 +75,7 @@ const seedTractors = [
       },
     ],
     suggestions: [],
+    changes: [],
   },
   {
     code: 'AS07',
@@ -93,6 +96,7 @@ const seedTractors = [
       },
     ],
     suggestions: [],
+    changes: [],
   },
   {
     code: 'AS12',
@@ -113,6 +117,7 @@ const seedTractors = [
       },
     ],
     suggestions: [],
+    changes: [],
   },
 ]
 
@@ -205,6 +210,7 @@ function createTractor(tractors, code) {
       images: [],
       reviews: [],
       suggestions: [],
+      changes: [],
     },
     ...tractors,
   ]
@@ -294,8 +300,23 @@ function updateTractor(tractors, code, patch) {
       next.mirrors = { sx: patch.mirrors.sx, centro: patch.mirrors.centro, dx: patch.mirrors.dx }
     }
     if (Array.isArray(patch.flaws)) next.flaws = patch.flaws.map((flaw) => String(flaw).trim()).filter(Boolean).slice(0, 12)
+    const message = 'speed' in patch
+      ? `Velocita impostata a ${next.speed}/5`
+      : 'battery' in patch
+        ? `Batteria impostata su ${next.battery}`
+        : 'loudness' in patch
+          ? `Rumore impostato a ${next.loudness}/5`
+          : 'mirrors' in patch
+            ? 'Stato specchietti aggiornato'
+            : 'Problemi segnalati aggiornati'
+    next.changes = [{ id: crypto.randomUUID(), message, createdAt: new Date().toISOString() }, ...(tractor.changes ?? [])].slice(0, 30)
     return next
   })
+}
+
+function deleteTractor(tractors, code) {
+  const normalizedCode = String(code ?? '').trim().toUpperCase()
+  return tractors.filter((tractor) => tractor.code !== normalizedCode)
 }
 
 function moderate(tractors, reviewId, action) {
@@ -387,6 +408,9 @@ export default async function handler(request, response) {
       tractors = moderateSuggestion(tractors, body.suggestionId, body.moderation)
     } else if (body.action === 'updateTractor') {
       tractors = updateTractor(tractors, body.code, body.patch)
+    } else if (body.action === 'deleteTractor') {
+      if (!hasValidAdminSession(body.adminToken)) return response.status(403).json({ error: 'Sessione admin scaduta. Inserisci di nuovo il codice.' })
+      tractors = deleteTractor(tractors, body.code)
     } else {
       return response.status(400).json({ error: 'Azione non valida' })
     }

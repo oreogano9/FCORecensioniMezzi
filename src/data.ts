@@ -21,6 +21,12 @@ export type Suggestion = {
   createdAt: string
 }
 
+export type TractorChange = {
+  id: string
+  message: string
+  createdAt: string
+}
+
 export type Tractor = {
   code: string
   speed: number
@@ -35,6 +41,7 @@ export type Tractor = {
   images: string[]
   reviews: Review[]
   suggestions: Suggestion[]
+  changes: TractorChange[]
 }
 
 export const seedTractors: Tractor[] = [
@@ -57,6 +64,7 @@ export const seedTractors: Tractor[] = [
       },
     ],
     suggestions: [],
+    changes: [],
   },
   {
     code: 'AS03',
@@ -77,6 +85,7 @@ export const seedTractors: Tractor[] = [
       },
     ],
     suggestions: [],
+    changes: [],
   },
   {
     code: 'AS05',
@@ -105,6 +114,7 @@ export const seedTractors: Tractor[] = [
       },
     ],
     suggestions: [],
+    changes: [],
   },
   {
     code: 'AS07',
@@ -125,6 +135,7 @@ export const seedTractors: Tractor[] = [
       },
     ],
     suggestions: [],
+    changes: [],
   },
   {
     code: 'AS12',
@@ -145,5 +156,6 @@ export const seedTractors: Tractor[] = [
       },
     ],
     suggestions: [],
+    changes: [],
   },
 ]
