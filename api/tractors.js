@@ -134,21 +134,7 @@ function compareTractorCodes(first, second) {
 }
 
 function mergeSeedTractors(tractors) {
-  const tractorsByCode = new Map(tractors.map((tractor) => [tractor.code, tractor]))
-
-  for (const seedTractor of seedTractors) {
-    const existing = tractorsByCode.get(seedTractor.code)
-    if (!existing) {
-      tractorsByCode.set(seedTractor.code, seedTractor)
-    } else {
-      tractorsByCode.set(seedTractor.code, {
-        ...existing,
-        images: Array.from(new Set([...seedTractor.images, ...(existing.images ?? [])])),
-      })
-    }
-  }
-
-  return Array.from(tractorsByCode.values()).sort(compareTractorCodes)
+  return [...tractors].sort(compareTractorCodes)
 }
 
 async function readRequestBody(request) {
